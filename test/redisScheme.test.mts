@@ -80,8 +80,11 @@ describe('the Redis connection scheme koa-utils actually builds', () => {
   it('routes the single-node URL through resolveRedisUrl rather than reading REDIS_URL raw', async () => {
     const source = await installed('dataSources/Redis.mjs')
 
-    const routed = new RegExp(String.raw`createClient\(\{ url: resolveRedisUrl\(${envRead('REDIS_URL')}\) }\)`)
-    const raw = new RegExp(String.raw`createClient\(\{ url: ${envRead('REDIS_URL')} }\)`)
+    // 12.0.0 gives `createClient` more options after `url` (command and queue options), so the call no longer
+    // closes right after the URL, and it is laid out over several lines: `\s*` after `{`, and the URL read is
+    // anchored by what follows it instead of by the closing brace.
+    const routed = new RegExp(String.raw`createClient\(\{\s*url: resolveRedisUrl\(${envRead('REDIS_URL')}\)`)
+    const raw = new RegExp(String.raw`createClient\(\{\s*url: ${envRead('REDIS_URL')}\s*[,}]`)
 
     expect(source, MIGRATION).toMatch(routed)
     expect(source, MIGRATION).not.toMatch(raw)
