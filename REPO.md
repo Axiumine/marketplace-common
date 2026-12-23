@@ -6,15 +6,16 @@ carries the rules; [`README.md`](./README.md) is the consumer-facing document.
 
 ## The hooks
 
-`.githooks/pre-push` is a blocking nine-step gate: `yarn semgrep:ci` (Semgrep SAST over `src/`, rules
-vendored under `semgrep/`, pinned image, `--network none`), trivy (dependency advisories over `yarn.lock`,
-HIGH and CRITICAL, production tree only), then the OpenSSF Scorecard floor (`.scorecard-floor`, supply-chain
-posture read from the GitHub API, ADR-054), `yarn lint:check` (eslint, then
-`prettier --check`, both over the whole tree), `yarn typecheck` (`tsconfig.test.json` — src/, test/ and the
-vitest configs, no emit), `yarn test:cov` (100% on every metric), `yarn test:mutation`
-(Stryker, `thresholds.break: 100`), `yarn test:contract` (builds `dist/` and imports every module through
-the package.json `exports` map alone, the way a consumer would — ADR-015, ADR-037), then a Qodana scan via
-`./qodana.sh`. Roughly a minute in total.
+`.githooks/pre-push` is the type check alone (`yarn typecheck`). The gates are CI's, `.github/workflows/gates.yml`,
+on every pull request, push to `main` and `v*` tag: `yarn semgrep:ci` (Semgrep SAST over `src/`, rules vendored
+under `semgrep/`, pinned image, `--network none`), trivy (dependency advisories over `yarn.lock`, HIGH and
+CRITICAL, production tree only), `yarn lint:check` (eslint, then `prettier --check`, both over the whole tree),
+`yarn typecheck` (`tsconfig.test.json` — src/, test/ and the vitest configs, no emit), `yarn test:cov` (100% on
+every metric), `yarn test:mutation` (Stryker, `thresholds.break: 100`), then `yarn test:contract` (builds `dist/`
+and imports every module through the package.json `exports` map alone, the way a consumer would — ADR-015,
+ADR-037). The separate `scorecard-floor` job holds the OpenSSF Scorecard floor (`.scorecard-floor`, ADR-054) on
+pull requests and pushes to `main`; it is not a required check. Qodana (`./qodana.sh` locally) runs in CI on a
+`v*` tag only, after `gates`.
 
 ⚠️ **`yarn test:cov` is two gates, not one.** vitest runs, and then `scripts/coverage-audit.mjs` proves the
 report the thresholds were computed over actually contains every git-tracked file `coverage.include` gates.
@@ -25,9 +26,7 @@ takes the run red until it has a test.
 
 Semgrep and trivy are first because they are the cheap ones — about three seconds and, once the
 vulnerability database is pulled, under one — so a rule violation or an advisory is reported before
-anything slow runs. Both are push-only, like mutation: they need Docker and a pinned image, and push is
-the layer that sees the merge commit anyway. Bypass for a Docker or network outage, never for a finding:
-`SKIP_SEMGREP=1 git push`, `SKIP_TRIVY=1 git push`.
+anything slow runs. Neither is in a hook.
 
 ⚠️ **Trivy is there because Qodana's dependency check does not report.** The inspection Qodana runs is
 `VulnerableLibrariesLocal`, an offline heuristic that queries no advisory feed and answers zero on every
@@ -35,18 +34,16 @@ repo here; the class that does query one is in the image and in no profile. This
 advisories reach every other — nine services install it by package name — so an unchecked transitive
 dependency here is an unchecked dependency fleet-wide.
 
-`.githooks/pre-commit` is five gates, cheapest first: the secret guard (staged secret paths, staged
-high-entropy values), `yarn lint:check`, `yarn typecheck`, `yarn test:cov`, then a full Qodana scan. The
-last four run **only** when the staged paths can move a verdict — `src/`, `test/`, `semgrep/`,
-`.githooks/`, `package.json`, `yarn.lock`, `qodana.yaml`/`qodana.sh`, the vitest/tsconfig/stryker configs
-and, since the lint gate exists to read them, `eslint.config.js`/`.prettierrc`/`.prettierignore`, and
-`scripts/coverage-audit.mjs`/`coverage-exempt.txt`, which are the coverage file-count gate itself — so a
-docs-only commit skips them. Those last four were missing from the filter for as long as lint was ungated, which is how a
-run of commits widening the eslint `ignores` block each passed with no gate run at all.
+`.githooks/pre-commit` is the main-branch guard and the secret guard (staged secret paths, staged high-entropy
+values), then eslint + `prettier --check` on the staged files only, then `yarn typecheck`. The last two run
+**only** when the staged paths can move a verdict — `src/`, `test/`, `semgrep/`, `.githooks/`, `package.json`,
+`yarn.lock`, `qodana.yaml`/`qodana.sh`, the vitest/tsconfig/stryker configs,
+`eslint.config.js`/`.prettierrc`/`.prettierignore`, and `scripts/coverage-audit.mjs`/`coverage-exempt.txt` — so a
+docs-only commit skips them.
 
-### Why the mutation gate is hook-only
+### Why the mutation gate is CI-only
 
-This does not weaken anything: the threshold stays 100, `pre-push` still blocks, and no survivor is ever
+This does not weaken anything: the threshold stays 100, the CI `gates` check still blocks, and no survivor is ever
 answered by lowering a number. What changes is **who starts the run**. A full pass costs tens of minutes
 and holds the whole machine at 28 workers while it lasts, so an on-demand run is time taken from the
 person waiting for the work.
@@ -54,41 +51,31 @@ person waiting for the work.
 Go through the package script if a run is ever authorised — never `npx stryker run`, which skips whatever
 the script sets up around it.
 
-A survivor is answered by writing the test it names and letting the next push run the gate. If a mutant
+A survivor is answered by writing the test it names and letting the next CI run prove it. If a mutant
 has to be reproduced first, apply it by hand in the source and run `yarn test` — that is seconds, it
 names the tests that should have failed, and it costs nobody the machine. The hard ban on running this
 gate by hand lives in [`CLAUDE.md`](./CLAUDE.md).
 
-Ahead of all of them each hook selects node by itself, reading `engines.node` and sourcing nvm, because
+Ahead of the type check each hook selects node by itself, reading `engines.node` and sourcing nvm, because
 git runs each hook in its own process — the switch one hook makes is gone before the next one starts — and
 this machine's default node is older than the pin, and Yarn 4 does not enforce `engines` (yarn classic's check
-was a hard failure, and nothing took over), so this selection is the only enforcement.
+was a hard failure, and nothing took over), so this selection is the only local enforcement.
 
-Coverage runs at commit time despite pre-push already gating it, because Qodana scores coverage from
-`coverage/lcov.info` and `qodana.sh` regenerates that with `yarn test:cov || true`, deliberately swallowing
-a threshold miss. The hook runs the suite itself with the exit code honoured, then hands the scan
-`SKIP_TESTS=1` so it is not run twice. Mutation is *not* re-run at commit time.
+A missing prerequisite — the wrong node, no `yarn` — **blocks and prints the fixing command** rather than
+warning and continuing.
 
-A missing prerequisite — docker, the `qodana` CLI, the linter image, `QODANA_TOKEN`, the wrong node —
-**blocks and prints the fixing command** rather than warning and continuing.
+Bypass: `git commit --no-verify` / `git push --no-verify` (the whole hook; CI still gates). It is a gate
+removal; see [`CLAUDE.md`](./CLAUDE.md) for when it may be used.
 
-Bypasses: `git commit --no-verify` (everything) or `SKIP_QODANA=1 git commit` (scan only). Both are gate
-removals; see [`CLAUDE.md`](./CLAUDE.md) for when they may be used.
+## Why Qodana runs at tag release only
 
-## Why Qodana runs in both hooks
+Qodana runs once per release (2026-12-23): the `qodana` job of `.github/workflows/gates.yml`, on a `v*` tag, after
+`gates`, reading the `coverage/lcov.info` that job uploaded. It takes `QODANA_TOKEN` from Infisical (project
+`marketplace`, folder `/<repo name>`) with the job's OIDC token. No hook runs it. For a manual scan, put a
+`QODANA_TOKEN` in `.env` or export it, run `yarn test:cov`, then `SKIP_TESTS=1 ./qodana.sh`: the script alone
+regenerates coverage and swallows a test failure.
 
-**`git merge --no-ff` never fires `pre-commit`** — git runs that hook for `git commit` only — so in the
-branch → commit → merge → push flow the merge commit, the one revision that actually reaches origin, is
-the single commit no pre-commit scan ever sees. Two individually clean branches can merge into a tree that
-is not.
-
-Qodana Cloud also files every report under the branch it was produced on, and pre-commit always runs on the
-feature branch before the commit exists, so a repo gated only there can never produce a `main`-tagged
-report — which is why `main` was not selectable as this project's cloud default branch until a scan finally
-ran from it. pre-push runs after the merge, standing on main.
-
-All ten repos with these hooks (this one and the nine services) carry both in this shape; the services'
-`pre-commit` was copied from here.
+The nine services carry the same two hooks; their `pre-commit` was copied from here.
 
 ## What the lint gate used to miss
 
@@ -191,8 +178,9 @@ that still claims the tarball is byte-identical to the last one, or a silent pub
 5. **Commit, merge to `main` with `--no-ff`, delete the branch** (`git branch -d`, in the same breath).
 6. **Tag `main`: annotated, message = the version.** `git tag -a v<version> -m "v<version>"`. Lightweight
    tags are not used in this repo.
-7. **Push commit and tag together** — `git push origin main --follow-tags`. `pre-push` runs the full gate
-   (semgrep → engines → lint → coverage → mutation). That hook is the only sanctioned mutation run.
+7. **Push commit and tag together** — `git push origin main --follow-tags`. `pre-push` type-checks; CI
+   (`gates.yml`) runs the gates on the push and the `v*` tag, then Qodana on the tag. CI is the only sanctioned
+   mutation run.
 8. **Publish with `yarn upload`, never a bare `npm publish`.** See §Publishing pins the registry too above:
    `yarn upload` pins `--registry=https://registry.npmjs.org/`, and on a machine pointed at a local mirror a
    bare publish goes to the mirror instead and still prints success.
@@ -225,7 +213,7 @@ sync with `tsconfig.json` `paths`). `graphql` is de-duped/inlined everywhere, si
 | **contract** | `vitest.contract.config.mts` | `test/contract/` | `exports`-map integrity, the root-entry rules, and smoke-imports of every dist subpath. Needs a fresh `dist/` — the script builds first. |
 | **integration** | `vitest.integration.config.mts` | `test/integration/*.int.test.mts` | A real MongoDB via the `MONGO_TEST_*` env block: required-field validation, round-trip save, the pre-save hash hook firing on a real `.save()`. |
 | **type-level** | `vitest.types.config.mts` | `test/types/*.test-d.mts` | `expectTypeOf` contracts via `tsc` (`tsconfig.typecheck.json` needs `rootDir: "."`, the files sit outside `src/`). |
-| **mutation** | `stryker.config.mjs` → `vitest.mutation.config.mts` | mutates `src/**` | Stryker + vitest-runner, `thresholds.break: 100`. ~19 s; runs on every push. |
+| **mutation** | `stryker.config.mjs` → `vitest.mutation.config.mts` | mutates `src/**` | Stryker + vitest-runner, `thresholds.break: 100`. ~19 s; runs in CI. |
 
 Unit, integration and type tests import the **source `.mts`** directly; contract tests import **`dist/`**.
 Of 57 source files 25 are pure interfaces (no runtime, trivially 100%); the real logic is the 32 runtime
@@ -457,8 +445,8 @@ yarn test:cov       # unit + coverage, fails under 100 on any metric
 yarn test:contract  # yarn build && exports-map + dist smoke
 yarn test:int       # real MongoDB via MONGO_TEST_*
 yarn test:types     # compile-time expectTypeOf contracts
-yarn test:mutation  # stryker, gated at 100 — hook-only, see CLAUDE.md
-yarn semgrep        # semgrep SAST, readable report  (semgrep:ci for the pre-push gate)
+yarn test:mutation  # stryker, gated at 100 — CI-only, see CLAUDE.md
+yarn semgrep        # semgrep SAST, readable report  (semgrep:ci for the CI gate)
 yarn test:all       # cov + contract + int + types
 ```
 
