@@ -7,7 +7,7 @@ carries the rules; [`README.md`](./README.md) is the consumer-facing document.
 ## The hooks
 
 `.githooks/pre-push` is the type check alone (`yarn typecheck`). The gates are CI's, `.github/workflows/gates.yml`,
-on every pull request, push to `main` and `v*` tag: `yarn semgrep:ci` (Semgrep SAST over `src/`, rules vendored
+on every pull request, push to `main` and `v*` tag (mutation and contract test not on a tag): `yarn semgrep:ci` (Semgrep SAST over `src/`, rules vendored
 under `semgrep/`, pinned image, `--network none`), trivy (dependency advisories over `yarn.lock`, HIGH and
 CRITICAL, production tree only), `yarn lint:check` (eslint, then `prettier --check`, both over the whole tree),
 `yarn typecheck` (`tsconfig.test.json` — src/, test/ and the vitest configs, no emit), `yarn test:cov` (100% on
@@ -180,7 +180,7 @@ that still claims the tarball is byte-identical to the last one, or a silent pub
    tags are not used in this repo.
 7. **Push commit and tag together** — `git push origin main --follow-tags`. `pre-push` type-checks; CI
    (`gates.yml`) runs the gates on the push and the `v*` tag, then Qodana on the tag. CI is the only sanctioned
-   mutation run.
+   mutation run, and it runs on the pull request and the push to `main`, not on the tag.
 8. **Publish with `yarn upload`, never a bare `npm publish`.** See §Publishing pins the registry too above:
    `yarn upload` pins `--registry=https://registry.npmjs.org/`, and on a machine pointed at a local mirror a
    bare publish goes to the mirror instead and still prints success.
