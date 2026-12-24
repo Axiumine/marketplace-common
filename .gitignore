@@ -24,7 +24,7 @@ semgrep.sarif
 reports/
 .stryker-tmp/
 
-# Qodana — scan results (SARIF + report), written by .githooks/pre-commit
+# Qodana — scan results (SARIF + report), written by ./qodana.sh.
 .qodana/
 
 # Core dumps. Qodana's JS language service aborts on its 1 GB heap cap inside the scan container,

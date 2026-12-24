@@ -81,8 +81,8 @@ yarn test:types     # expectTypeOf compile-time contracts
 yarn test:mutation  # Stryker, break threshold 100
 ```
 
-Coverage and mutation are both gated at 100 and are enforced by git hooks. Never lower a threshold to get a commit
-through — add the missing assertion.
+Coverage and mutation are both gated at 100 and are enforced by CI (`.github/workflows/gates.yml`). Never lower
+a threshold to get a change through — add the missing assertion.
 
 ## License
 
