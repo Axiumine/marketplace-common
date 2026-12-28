@@ -61,10 +61,3 @@ MONGO_TEST_UDBRW=
 MONGO_TEST_PWDDBRW=
 
 MONGO_TEST_DB=dbMarketplaceTestCommon
-
-
-# ── Qodana Ultimate Plus ──────────────────────────────────────────────────────
-# Project token from https://qodana.cloud (project settings → token).
-# Required by ./qodana.sh to run the paid jetbrains/qodana-js linter and to enable
-# coverage / license-audit / taint inspections.
-QODANA_TOKEN=
