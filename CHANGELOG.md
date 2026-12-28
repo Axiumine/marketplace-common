@@ -15,6 +15,9 @@ apart without reading the diff.
 
 ### Changed
 
+- **`@axiumine/koa-utils` devDependency `^9.3.0` → `^12.0.0` — ships no change to `dist/`.** The peer range stays
+  `>=6`, so what a consumer may install is unchanged; the package is used by the tests only and never reaches the
+  tarball. koa-utils 12 keeps the engines of 9 (`^24.14.0 || ^26.13.0`), so `.nvmrc` 26.13.1 still satisfies it.
 - **`engines.node` `^24.18.0` → `^26.13.1`, `.nvmrc` 26.13.1 — ships with the next release.** Unlike the
   entries below it, this one reaches the tarball (`package.json` carries `engines`), so a consumer on Node 24
   will see an engines warning from the release that includes it. `dist/` is unchanged. The CI corepack step

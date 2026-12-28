@@ -1274,11 +1274,12 @@ describe('refreshSessionTokens', () => {
 
     const result = await refreshSessionTokens({ store, ctx, session, captureException })
 
+    // The options are koa-utils' own `refreshTokenOptions` plus `maxAge`. Through 11.x they also carried
+    // `expirationDate: 0`, a key Koa's cookie jar never read; 12.0.0 dropped it, so it is not listed here.
     expect(set).toHaveBeenCalledExactlyOnceWith('refresh_token', expect.any(String), {
       httpOnly: true,
       sameSite: 'Strict',
       secure: false,
-      expirationDate: 0,
       maxAge: REFRESH_TOKEN_EXPIRY * 1000
     })
     expect(set.mock.calls[0][1]).not.toBe(result.accessToken)
