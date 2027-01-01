@@ -14,7 +14,7 @@ CRITICAL, production tree only), `yarn lint:check` (eslint, then `prettier --che
 every metric), `yarn test:mutation` (Stryker, `thresholds.break: 100`), then `yarn test:contract` (builds `dist/`
 and imports every module through the package.json `exports` map alone, the way a consumer would — ADR-015,
 ADR-037). The separate `scorecard-floor` job holds the OpenSSF Scorecard floor (`.scorecard-floor`, ADR-054) on
-pull requests and pushes to `main`; it is not a required check. Qodana (`./qodana.sh` locally) runs in CI on a
+pull requests and pushes to `main`; it is not a required check. Qodana runs in CI on a
 `v*` tag only, after `gates`.
 
 ⚠️ **`yarn test:cov` is two gates, not one.** vitest runs, and then `scripts/coverage-audit.mjs` proves the
@@ -37,7 +37,7 @@ dependency here is an unchecked dependency fleet-wide.
 `.githooks/pre-commit` is the main-branch guard and the secret guard (staged secret paths, staged high-entropy
 values), then eslint + `prettier --check` on the staged files only, then `yarn typecheck`. The last two run
 **only** when the staged paths can move a verdict — `src/`, `test/`, `semgrep/`, `.githooks/`, `package.json`,
-`yarn.lock`, `qodana.yaml`/`qodana.sh`, the vitest/tsconfig/stryker configs,
+`yarn.lock`, `qodana.yaml`, the vitest/tsconfig/stryker configs,
 `eslint.config.js`/`.prettierrc`/`.prettierignore`, and `scripts/coverage-audit.mjs`/`coverage-exempt.txt` — so a
 docs-only commit skips them.
 
@@ -71,9 +71,7 @@ removal; see [`CLAUDE.md`](./CLAUDE.md) for when it may be used.
 
 Qodana runs once per release (2026-12-23): the `qodana` job of `.github/workflows/gates.yml`, on a `v*` tag, after
 `gates`, reading the `coverage/lcov.info` that job uploaded. It takes `QODANA_TOKEN` from Infisical (project
-`marketplace`, folder `/<repo name>`) with the job's OIDC token. No hook runs it. For a manual scan, put a
-`QODANA_TOKEN` in `.env` or export it, run `yarn test:cov`, then `SKIP_TESTS=1 ./qodana.sh`: the script alone
-regenerates coverage and swallows a test failure.
+`marketplace`, folder `/<repo name>`) with the job's OIDC token. No hook runs it and nothing runs it by hand (ADR-065).
 
 The nine services carry the same two hooks; their `pre-commit` was copied from here.
 
